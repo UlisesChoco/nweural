@@ -28,7 +28,7 @@
 #define O_NEURON_KILL_LEFT  7
 
 //poblation
-#define GENERATIONS               100
+#define GENERATIONS               500
 #define POBLATION_SIZE            1000
 #define BEST_POBLATION_PERCENTAGE 20
 #define BEST_POBLATION_SIZE       (BEST_POBLATION_PERCENTAGE * POBLATION_SIZE) / 100
@@ -248,6 +248,12 @@ void populate_input(float input[INPUT_SIZE], Individual individual, Individual**
 }
 
 typedef struct {
+    int pos_x;
+    int pos_y;
+    int alive;
+} IndividualSnapshot;
+
+typedef struct {
     float percentage_neuron_up;
     float percentage_neuron_down;
     float percentage_neuron_right;
@@ -260,11 +266,38 @@ typedef struct {
     int start_average_y;
     int end_average_x;
     int end_average_y;
+    IndividualSnapshot poblation[POBLATION_SIZE][STEPS];
 } InformationItem;
 
 typedef struct {
     InformationItem items[GENERATIONS];
 } Information;
+
+Information* create_information() {
+    //return calloc(1, sizeof(Information));
+    Information* i = malloc(sizeof(Information));
+    for (int j = 0 ; j < GENERATIONS ; j++) {
+        i->items[j].percentage_neuron_up = 0;
+        i->items[j].percentage_neuron_down = 0;
+        i->items[j].percentage_neuron_right = 0;
+        i->items[j].percentage_neuron_left = 0;
+        i->items[j].percentage_neuron_kill_up = 0;
+        i->items[j].percentage_neuron_kill_down = 0;
+        i->items[j].percentage_neuron_kill_right = 0;
+        i->items[j].percentage_neuron_kill_left = 0;
+        i->items[j].start_average_x = 0;
+        i->items[j].start_average_y = 0;
+        i->items[j].end_average_x = 0;
+        i->items[j].end_average_y = 0;
+        IndividualSnapshot empty = {0};
+        for (int k = 0 ; k < POBLATION_SIZE ; k++) {
+            for (int l = 0 ; l < STEPS ; l++) {
+                i->items[j].poblation[k][l] = empty;
+            }
+        }
+    }
+    return i;
+}
 
 void execute_neuron_action(int neuron_fired, Individual* individual, Individual** world, InformationItem* information) {
     Individual empty;
@@ -487,24 +520,35 @@ void calculate_percentages(InformationItem* item) {
     item->percentage_neuron_kill_left /= POBLATION_SIZE * STEPS;
 }
 
-void print_simulation_results(Information information) {
+void print_simulation_results(Information* information) {
     printf("simulation ended!\nresults:\n");
     for (int i = 0 ; i < GENERATIONS ; i++) {
-        InformationItem item = information.items[i];
+        InformationItem* item = &information->items[i];
         printf("--- GENERATION %d ---\n", i + 1);
-        printf("average start coordinates: (%d,%d)\n", item.start_average_x, item.start_average_y);
-        printf("average end coordinates: (%d,%d)\n", item.end_average_x, item.end_average_y);
-        printf("average neuron up fired: %.2f\n", item.percentage_neuron_up);
-        printf("average neuron down fired: %.2f\n", item.percentage_neuron_down);
-        printf("average neuron right fired: %.2f\n", item.percentage_neuron_right);
-        printf("average neuron left fired: %.2f\n", item.percentage_neuron_left);
-        printf("average neuron's kill up fired: %.2f\n", item.percentage_neuron_kill_up);
-        printf("average neuron's kill down fired: %.2f\n", item.percentage_neuron_kill_down);
-        printf("average neuron's kill right fired: %.2f\n", item.percentage_neuron_kill_right);
-        printf("average neuron's kill left fired: %.2f\n\n", item.percentage_neuron_kill_left);
+        printf("average start coordinates: (%d,%d)\n", item->start_average_x, item->start_average_y);
+        printf("average end coordinates: (%d,%d)\n", item->end_average_x, item->end_average_y);
+        printf("average neuron up fired: %.2f\n", item->percentage_neuron_up);
+        printf("average neuron down fired: %.2f\n", item->percentage_neuron_down);
+        printf("average neuron right fired: %.2f\n", item->percentage_neuron_right);
+        printf("average neuron left fired: %.2f\n", item->percentage_neuron_left);
+        printf("average neuron's kill up fired: %.2f\n", item->percentage_neuron_kill_up);
+        printf("average neuron's kill down fired: %.2f\n", item->percentage_neuron_kill_down);
+        printf("average neuron's kill right fired: %.2f\n", item->percentage_neuron_kill_right);
+        printf("average neuron's kill left fired: %.2f\n\n", item->percentage_neuron_kill_left);
     }
 }
 
+void save_poblation_snapshot(InformationItem* item, Individual poblation[POBLATION_SIZE], int step) {
+    for (int i = 0 ; i < POBLATION_SIZE ; i++) {
+        IndividualSnapshot snapshot;
+        snapshot.pos_x = poblation[i].pos_x;
+        snapshot.pos_y = poblation[i].pos_y;
+        snapshot.alive = poblation[i].alive;
+        item->poblation[i][step] = snapshot;
+    }
+}
+
+//todo: optimize memory management ;3;
 int main() {
     srand(time(0));
 
@@ -519,22 +563,23 @@ int main() {
     printf("poblation created\n");
 
     //create information storage
-    Information information = {0};
+    Information* information = create_information();
 
     //run simulation
     printf("running simulation, please wait...\n");
     for (int generation = 0 ; generation < GENERATIONS ; generation++) {
-        save_start_average_coordinates(&information.items[generation], poblation);
+        save_start_average_coordinates(&information->items[generation], poblation);
         for (int step = 0 ; step < STEPS ; step++) {
+            save_poblation_snapshot(&information->items[generation], poblation, step);
             for (int i = 0 ; i < POBLATION_SIZE ; i++) {
                 float input[INPUT_SIZE] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
                 populate_input(input, poblation[i], world);
                 int neuron_fired = process_input(poblation[i], input);
-                execute_neuron_action(neuron_fired, &poblation[i], world, &information.items[generation]);
+                execute_neuron_action(neuron_fired, &poblation[i], world, &information->items[generation]);
             }
         }
-        save_end_average_coordinates(&information.items[generation], poblation);        
-        calculate_percentages(&information.items[generation]);
+        save_end_average_coordinates(&information->items[generation], poblation);        
+        calculate_percentages(&information->items[generation]);
         sort_by_best(poblation);
         kill_worst_ones(poblation);
         breed_next_generation(poblation);
