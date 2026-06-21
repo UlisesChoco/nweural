@@ -1,3 +1,7 @@
+//todo: rename world to grid
+//todo: rename poblation to population
+//todo: free memory after simulation ends
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -28,7 +32,7 @@
 #define O_NEURON_KILL_LEFT  7
 
 //poblation
-#define GENERATIONS               500
+#define GENERATIONS               250
 #define POBLATION_SIZE            1000
 #define BEST_POBLATION_PERCENTAGE 20
 #define BEST_POBLATION_SIZE       (BEST_POBLATION_PERCENTAGE * POBLATION_SIZE) / 100
@@ -39,7 +43,7 @@
 #define ALIVE   1
 #define UNKNOWN 2
 
-//world
+//grid
 #define WIDTH  128
 #define HEIGHT 128
 
@@ -67,14 +71,14 @@ float activation_function(float input) {
     //return input;
 }
 
-float forward(Brain b, float input[INPUT_SIZE], float z[OUTPUT_LAYER_SIZE]) {
+void forward(Brain *b, float input[INPUT_SIZE], float z[OUTPUT_LAYER_SIZE]) {
     //forward layer 1
     float x[MEDIUM_LAYER_SIZE] = {0};
     for (int j = 0 ; j < MEDIUM_LAYER_SIZE ; j++) {
         for (int i = 0 ; i < INPUT_SIZE ; i++) {
-            x[j] += b.ml[j].weight[i] * input[i];
+            x[j] += b->ml[j].weight[i] * input[i];
         }
-        x[j] += b.ml[j].bias;
+        x[j] += b->ml[j].bias;
     }
     //apply activation function
     for (int i = 0 ; i < MEDIUM_LAYER_SIZE ; i++) {
@@ -84,9 +88,9 @@ float forward(Brain b, float input[INPUT_SIZE], float z[OUTPUT_LAYER_SIZE]) {
     float y[OUTPUT_LAYER_SIZE] = {0};
     for (int j = 0 ; j < OUTPUT_LAYER_SIZE ; j++) {
         for (int i = 0 ; i < MEDIUM_LAYER_SIZE ; i++) {
-            y[j] += b.ol[j].weight[i] * x[i];
+            y[j] += b->ol[j].weight[i] * x[i];
         }
-        y[j] += b.ol[j].bias;
+        y[j] += b->ol[j].bias;
     }
     //apply activation function to get final outputs
     for (int i = 0 ; i < OUTPUT_LAYER_SIZE ; i++) {
@@ -160,24 +164,23 @@ typedef struct {
     Brain brain;
 } Individual;
 
-Individual* create_individual() {
-    Individual* i = malloc(sizeof(Individual));
-    create_brain(&(i->brain));
-    i->pos_x = rand() % 128;
-    i->pos_y = rand() % 128;
+Individual* create_individual(Individual *i) {
+    create_brain(&i->brain);
+    i->pos_x = rand() % WIDTH;
+    i->pos_y = rand() % HEIGHT;
     i->alive = ALIVE;
     return i;
 }
 
 void print_individual(Individual individual) {
-    printf("--- world coordinates ---\n");
+    printf("--- grid coordinates ---\n");
     printf("(%d, %d)\n", individual.pos_x, individual.pos_y);
     print_brain(individual.brain);
 }
 
-int process_input(Individual individual, float input[INPUT_SIZE]) {
+int process_input(Individual *individual, float input[INPUT_SIZE]) {
     float z[OUTPUT_LAYER_SIZE] = {0};
-    forward(individual.brain, input, z);
+    forward(&individual->brain, input, z);
     float max = z[0];
     int neuron_fired = 0;
     for (int i = 0 ; i < OUTPUT_LAYER_SIZE ; i++) {
@@ -189,28 +192,28 @@ int process_input(Individual individual, float input[INPUT_SIZE]) {
     return neuron_fired;
 }
 
-Individual** create_world() {
-    Individual **w = malloc(WIDTH * sizeof(Individual*));
+Individual*** create_grid() {
+    Individual ***w = malloc(WIDTH * sizeof(Individual**));
     for (int i = 0; i < WIDTH; i++) {
-        w[i] = malloc(HEIGHT * sizeof(Individual));
+        w[i] = malloc(HEIGHT * sizeof(Individual*));
     }
     for (int i = 0 ; i < WIDTH ; i++) {
         for (int j = 0 ; j < HEIGHT ; j++) {
-            w[i][j].alive = UNKNOWN;
+            w[i][j] = NULL;
         }
     }
     return w;
 }
 
-void create_initial_poblation(Individual* poblation, int size, Individual** world) {
+void create_initial_poblation(Individual* poblation, int size, Individual*** grid) {
     for (int i = 0 ; i < size ; i++) {
         int inserted = 0;
-        poblation[i] = *create_individual();
+        create_individual(&poblation[i]);
         do {
             int pos_x = poblation[i].pos_x;
             int pos_y = poblation[i].pos_y;
-            if (world[pos_x][pos_y].alive == UNKNOWN) {
-                world[pos_x][pos_y] = poblation[i];
+            if (grid[pos_x][pos_y] == NULL) {
+                grid[pos_x][pos_y] = &poblation[i];
                 inserted = 1;
             } else {
                 poblation[i].pos_x = rand() % WIDTH;
@@ -220,31 +223,31 @@ void create_initial_poblation(Individual* poblation, int size, Individual** worl
     }
 }
 
-void populate_input(float input[INPUT_SIZE], Individual individual, Individual** world) {
-    int pos_x = individual.pos_x;
-    int pos_y = individual.pos_y;
-    if (pos_y - 1 > 0) {
-        if (world[pos_x][pos_y - 1].alive != UNKNOWN) {
+void populate_input(float input[INPUT_SIZE], Individual *individual, Individual*** grid) {
+    int pos_x = individual->pos_x;
+    int pos_y = individual->pos_y;
+    if (pos_y - 1 >= 0) {
+        if (grid[pos_x][pos_y - 1] != NULL && grid[pos_x][pos_y - 1]->alive != UNKNOWN) {
             input[I_NEURON_UP] = 1.0;
         }
     }
     if (pos_y + 1 < HEIGHT) {
-        if (world[pos_x][pos_y + 1].alive != UNKNOWN) {
+        if (grid[pos_x][pos_y + 1] != NULL && grid[pos_x][pos_y + 1]->alive != UNKNOWN) {
             input[I_NEURON_DOWN] = 1.0;
         }
     }
     if (pos_x + 1 < WIDTH) {
-        if (world[pos_x + 1][pos_y].alive != UNKNOWN) {
+        if (grid[pos_x + 1][pos_y] != NULL && grid[pos_x + 1][pos_y]->alive != UNKNOWN) {
             input[I_NEURON_RIGHT] = 1.0;
         }
     }
-    if (pos_x - 1 > 0) {
-        if (world[pos_x - 1][pos_y].alive != UNKNOWN) {
+    if (pos_x - 1 >= 0) {
+        if (grid[pos_x - 1][pos_y] != NULL && grid[pos_x - 1][pos_y]->alive != UNKNOWN) {
             input[I_NEURON_LEFT] = 1.0;
         }
     }
-    input[I_X_POSITION] = (float) individual.pos_x / (WIDTH - 1);
-    input[I_Y_POSITION] = (float) individual.pos_y / (HEIGHT - 1);
+    input[I_X_POSITION] = (float) individual->pos_x / (WIDTH - 1);
+    input[I_Y_POSITION] = (float) individual->pos_y / (HEIGHT - 1);
 }
 
 typedef struct {
@@ -274,7 +277,7 @@ typedef struct {
 } Information;
 
 Information* create_information() {
-    //return calloc(1, sizeof(Information));
+    //return calloc(1, sizeof(Information)); for the sake of explicity i don't use calloc
     Information* i = malloc(sizeof(Information));
     for (int j = 0 ; j < GENERATIONS ; j++) {
         i->items[j].percentage_neuron_up = 0;
@@ -299,90 +302,94 @@ Information* create_information() {
     return i;
 }
 
-void execute_neuron_action(int neuron_fired, Individual* individual, Individual** world, InformationItem* information) {
-    Individual empty;
-    empty.alive = UNKNOWN;
+void execute_neuron_action(int neuron_fired, Individual* individual, Individual*** grid, InformationItem* information) {
+    if (individual->alive == DEAD) return;
+
     if (neuron_fired == O_NEURON_UP) {
         information->percentage_neuron_up++;
         if (individual->pos_y - 1 > 0) {
-            if (world[individual->pos_x][individual->pos_y - 1].alive == UNKNOWN) {
-                world[individual->pos_x][individual->pos_y] = empty;
+            if (grid[individual->pos_x][individual->pos_y - 1] == NULL) {
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_y -= 1;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_DOWN) {
         information->percentage_neuron_down++;
         if (individual->pos_y + 1 < HEIGHT) {
-            if (world[individual->pos_x][individual->pos_y + 1].alive == UNKNOWN) {
-                world[individual->pos_x][individual->pos_y] = empty;
+            if (grid[individual->pos_x][individual->pos_y + 1] == NULL) {
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_y += 1;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_RIGHT) {
         information->percentage_neuron_right++;
         if (individual->pos_x + 1 < WIDTH) {
-            if (world[individual->pos_x + 1][individual->pos_y].alive == UNKNOWN) {
-                world[individual->pos_x][individual->pos_y] = empty;
+            if (grid[individual->pos_x + 1][individual->pos_y] == NULL) {
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_x += 1;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_LEFT) {
         information->percentage_neuron_left++;
         if (individual->pos_x - 1 > 0) {
-            if (world[individual->pos_x - 1][individual->pos_y].alive == UNKNOWN) {
-                world[individual->pos_x][individual->pos_y] = empty;
+            if (grid[individual->pos_x - 1][individual->pos_y] == NULL) {
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_x -= 1;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_KILL_UP) {
         information->percentage_neuron_kill_up++;
-        if (individual->pos_y - 2 > 0 && world[individual->pos_x][individual->pos_y - 2].alive == UNKNOWN) {
-            if (world[individual->pos_x][individual->pos_y - 1].alive == ALIVE) {
-                world[individual->pos_x][individual->pos_y - 1].alive = DEAD;
-                world[individual->pos_x][individual->pos_y] = empty;
+        if (individual->pos_y - 2 > 0 && grid[individual->pos_x][individual->pos_y - 2] == NULL) {
+            Individual *kill_me = grid[individual->pos_x][individual->pos_y - 1];
+            if (kill_me != NULL && kill_me->alive == ALIVE) {
+                kill_me->alive = DEAD;
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_y -= 2;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_KILL_DOWN) {
         information->percentage_neuron_kill_down++;
-        if (individual->pos_y + 2 < HEIGHT && world[individual->pos_x][individual->pos_y + 2].alive == UNKNOWN) {
-            if (world[individual->pos_x][individual->pos_y + 1].alive == ALIVE) {
-                world[individual->pos_x][individual->pos_y + 1].alive = DEAD;
-                world[individual->pos_x][individual->pos_y] = empty;
+        if (individual->pos_y + 2 < HEIGHT && grid[individual->pos_x][individual->pos_y + 2] == NULL) {
+            Individual *kill_me = grid[individual->pos_x][individual->pos_y + 1];
+            if (kill_me != NULL && kill_me->alive == ALIVE) {
+                kill_me->alive = DEAD;
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_y += 2;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_KILL_RIGHT) {
         information->percentage_neuron_kill_right++;
-        if (individual->pos_x + 2 < WIDTH && world[individual->pos_x + 2][individual->pos_y].alive == UNKNOWN) {
-            if (world[individual->pos_x + 1][individual->pos_y].alive == ALIVE) {
-                world[individual->pos_x + 1][individual->pos_y].alive = DEAD;
-                world[individual->pos_x][individual->pos_y] = empty;
+        if (individual->pos_x + 2 < WIDTH && grid[individual->pos_x + 2][individual->pos_y] == NULL) {
+            Individual *kill_me = grid[individual->pos_x + 1][individual->pos_y];
+            if (kill_me != NULL && kill_me->alive == ALIVE) {
+                kill_me->alive = DEAD;
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_x += 2;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
     if (neuron_fired == O_NEURON_KILL_LEFT) {
         information->percentage_neuron_kill_left++;
-        if (individual->pos_x - 2 > 0 && world[individual->pos_x - 2][individual->pos_y].alive == UNKNOWN) {
-            if (world[individual->pos_x - 1][individual->pos_y].alive == ALIVE) {
-                world[individual->pos_x - 1][individual->pos_y].alive = DEAD;
-                world[individual->pos_x][individual->pos_y] = empty;
+        if (individual->pos_x - 2 > 0 && grid[individual->pos_x - 2][individual->pos_y] == NULL) {
+            Individual *kill_me = grid[individual->pos_x - 1][individual->pos_y];
+            if (kill_me != NULL && kill_me->alive == ALIVE) {
+                kill_me->alive = DEAD;
+                grid[individual->pos_x][individual->pos_y] = NULL;
                 individual->pos_x -= 2;
-                world[individual->pos_x][individual->pos_y] = *individual;
+                grid[individual->pos_x][individual->pos_y] = individual;
             }
         }
     }
@@ -437,7 +444,7 @@ void breed_next_generation(Individual poblation[POBLATION_SIZE]) {
         Individual father = poblation[rand() % BEST_POBLATION_SIZE];
         Individual mother = poblation[rand() % BEST_POBLATION_SIZE];
 
-        Individual child;
+        Individual child = {0};
         for (int j = 0 ; j <= GENOME_SIZE / 2 ; j++) {
             float mutation_roll = (float) rand() / RAND_MAX;
             if (mutation_roll < MUTATION_PROBABILITY) {
@@ -456,23 +463,23 @@ void breed_next_generation(Individual poblation[POBLATION_SIZE]) {
         }
 
         //map genome to the brain
-        for (int i = 0; i < MEDIUM_LAYER_SIZE; i++) {
-            int offset = i * (INPUT_SIZE + 1);
-            for (int j = 0; j < INPUT_SIZE + 1; j++) {
-                if (j == INPUT_SIZE) {
-                    child.brain.ml[i].bias = child.brain.genome[offset + j];
+        for (int j = 0; j < MEDIUM_LAYER_SIZE; j++) {
+            int offset = j * (INPUT_SIZE + 1);
+            for (int k = 0; k < INPUT_SIZE + 1; k++) {
+                if (k == INPUT_SIZE) {
+                    child.brain.ml[j].bias = child.brain.genome[offset + k];
                 } else {
-                    child.brain.ml[i].weight[j] = child.brain.genome[offset + j];
+                    child.brain.ml[j].weight[k] = child.brain.genome[offset + k];
                 }
             }
         }
-        for (int i = 0 ; i < OUTPUT_LAYER_SIZE ; i++) {
-            int offset = MEDIUM_LAYER_SIZE * (INPUT_SIZE + 1) + i * (MEDIUM_LAYER_SIZE + 1);
-            for (int j = 0; j < MEDIUM_LAYER_SIZE + 1; j++) {
-                if (j == MEDIUM_LAYER_SIZE) {
-                    child.brain.ol[i].bias = child.brain.genome[offset + j];
+        for (int j = 0 ; j < OUTPUT_LAYER_SIZE ; j++) {
+            int offset = MEDIUM_LAYER_SIZE * (INPUT_SIZE + 1) + j * (MEDIUM_LAYER_SIZE + 1);
+            for (int k = 0; k < MEDIUM_LAYER_SIZE + 1; k++) {
+                if (k == MEDIUM_LAYER_SIZE) {
+                    child.brain.ol[j].bias = child.brain.genome[offset + k];
                 } else {
-                    child.brain.ol[i].weight[j] = child.brain.genome[offset + j];
+                    child.brain.ol[j].weight[k] = child.brain.genome[offset + k];
                 }
             }
         }
@@ -484,15 +491,15 @@ void breed_next_generation(Individual poblation[POBLATION_SIZE]) {
     }
 }
 
-void clean_world(Individual** world) {
+void clean_grid(Individual*** grid) {
     for (int i = 0 ; i < WIDTH ; i++) {
         for (int j = 0 ; j < HEIGHT ; j++) {
-            world[i][j].alive = UNKNOWN;
+            grid[i][j] = NULL;
         }
     }
 }
 
-void place_children_in_world(Individual poblation[POBLATION_SIZE], Individual** world) {
+void place_children_in_grid(Individual poblation[POBLATION_SIZE], Individual*** grid) {
     for (int i = 0 ; i < POBLATION_SIZE ; i++) {
         int inserted = 0;
         poblation[i].alive = ALIVE;
@@ -501,8 +508,8 @@ void place_children_in_world(Individual poblation[POBLATION_SIZE], Individual** 
             int pos_y = rand() % HEIGHT;
             poblation[i].pos_x = pos_x;
             poblation[i].pos_y = pos_y;
-            if (world[pos_x][pos_y].alive == UNKNOWN) {
-                world[pos_x][pos_y] = poblation[i];
+            if (grid[pos_x][pos_y] == NULL) {
+                grid[pos_x][pos_y] = &poblation[i];
                 inserted = 1;
             }
         } while (inserted != 1);
@@ -548,22 +555,40 @@ void save_poblation_snapshot(InformationItem* item, Individual poblation[POBLATI
     }
 }
 
-//todo: optimize memory management ;3;
+void write_information(char* file_name, Information* information) {
+    FILE* f = fopen(file_name, "wb");
+    fwrite(information, sizeof(Information), 1, f);
+    fclose(f);
+}
+
+int main2() {
+    printf("recovering simulation data...\n");
+    FILE* f = fopen("simulation.bin", "rb");
+    Information* i = malloc(sizeof(Information));
+    fread(i, sizeof(Information), 1, f);
+    print_simulation_results(i);
+    printf("\nsimulation data recovered!\n");
+    fclose(f);
+}
+
 int main() {
     srand(time(0));
 
     //grid d:
-    Individual **world = create_world();
+    printf("creating grid...\n");
+    Individual ***grid = create_grid();
+    printf("grid created\n");
     
     //create poblation
     printf("creating poblation...\n");
-    float mutation_probability = 0.02;
     Individual poblation[POBLATION_SIZE];
-    create_initial_poblation(poblation, POBLATION_SIZE, world);
+    create_initial_poblation(poblation, POBLATION_SIZE, grid);
     printf("poblation created\n");
 
     //create information storage
+    printf("creating information storage...\n");
     Information* information = create_information();
+    printf("information storage created\n");
 
     //run simulation
     printf("running simulation, please wait...\n");
@@ -573,9 +598,9 @@ int main() {
             save_poblation_snapshot(&information->items[generation], poblation, step);
             for (int i = 0 ; i < POBLATION_SIZE ; i++) {
                 float input[INPUT_SIZE] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
-                populate_input(input, poblation[i], world);
-                int neuron_fired = process_input(poblation[i], input);
-                execute_neuron_action(neuron_fired, &poblation[i], world, &information->items[generation]);
+                populate_input(input, &poblation[i], grid);
+                int neuron_fired = process_input(&poblation[i], input);
+                execute_neuron_action(neuron_fired, &poblation[i], grid, &information->items[generation]);
             }
         }
         save_end_average_coordinates(&information->items[generation], poblation);        
@@ -583,9 +608,13 @@ int main() {
         sort_by_best(poblation);
         kill_worst_ones(poblation);
         breed_next_generation(poblation);
-        clean_world(world);
-        place_children_in_world(poblation, world);
+        clean_grid(grid);
+        place_children_in_grid(poblation, grid);
     }
-    print_simulation_results(information);
+    printf("simulation ended\n");
+    char* file_name = "simulation.bin";
+    printf("writing results to %s...\n", file_name);
+    write_information(file_name, information);
+    printf("results written!");
     return 0;
 }
